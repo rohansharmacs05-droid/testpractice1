@@ -38,12 +38,10 @@ pipeline {
                     usernameVariable: 'DOCKER_USER',
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
-                    powershell '''
-                        Write-Host "Checking Docker Hub credentials..."
-                        $env:DOCKER_TOKEN | docker login -u $env:DOCKER_USER --password-stdin
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed"
-                        }
+                    bat '''
+                        @echo off
+                        echo Checking Docker Hub credentials...
+                        echo %DOCKER_TOKEN%| docker login -u %DOCKER_USER% --password-stdin
                     '''
                 }
             }
@@ -56,15 +54,10 @@ pipeline {
                     usernameVariable: 'DOCKER_USER',
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
-                    powershell '''
-                        $env:DOCKER_TOKEN | docker login -u $env:DOCKER_USER --password-stdin
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed"
-                        }
-                        docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub push failed"
-                        }
+                    bat '''
+                        @echo off
+                        echo %DOCKER_TOKEN%| docker login -u %DOCKER_USER% --password-stdin
+                        docker push %IMAGE_NAME%:%IMAGE_TAG%
                         docker logout
                     '''
                 }
