@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -37,13 +38,29 @@ pipeline {
                     usernameVariable: 'DOCKER_USER',
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
-                    bat '''
-                        @echo off
-                        echo %DOCKER_TOKEN% | docker login -u "%DOCKER_USER%" --password-stdin
-                        if errorlevel 1 exit /b 1
+                    powershell '''
+                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_USER)) {
+                            throw "Docker username is missing"
+                        }
 
-                        docker push %IMAGE_NAME%:%IMAGE_TAG%
-                        if errorlevel 1 exit /b 1
+                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
+                            throw "Docker token is missing"
+                        }
+
+                        Write-Host "Docker username is present"
+                        Write-Host "Docker token is present"
+
+                        $env:DOCKER_TOKEN | docker login --username $env:DOCKER_USER --password-stdin
+
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker Hub login failed"
+                        }
+
+                        docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
+
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker image push failed"
+                        }
 
                         docker logout
                     '''
@@ -56,9 +73,11 @@ pipeline {
         success {
             echo 'Application built and Docker image pushed successfully.'
         }
+
         failure {
             echo 'Pipeline failed. Check the Console Output.'
         }
+
         always {
             echo 'Pipeline execution finished.'
         }
