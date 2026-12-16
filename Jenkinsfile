@@ -31,6 +31,30 @@ pipeline {
             }
         }
 
+        stage('Check Docker Credentials') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-credentials',
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_TOKEN'
+                )]) {
+                    powershell '''
+                        if ($env:DOCKER_USER -ne "rohansharma05") {
+                            throw "Unexpected Docker Hub username"
+                        }
+
+                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
+                            throw "Docker token is empty"
+                        }
+
+                        Write-Host "Credential ID loaded."
+                        Write-Host "Username matches."
+                        Write-Host "Token is present."
+                    '''
+                }
+            }
+        }
+
         stage('Docker Hub Login and Push') {
             steps {
                 withCredentials([usernamePassword(
