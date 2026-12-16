@@ -19,7 +19,7 @@ pipeline {
             }
         }
 
-        stage('Build') {
+        stage('Build and Test') {
             steps {
                 bat 'mvn -B clean package'
             }
@@ -39,28 +39,33 @@ pipeline {
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
                     powershell '''
+                        Write-Host "Checking Docker Hub credentials..."
+
                         if ([string]::IsNullOrWhiteSpace($env:DOCKER_USER)) {
-                            throw "Docker username is missing"
+                            throw "Docker Hub username is missing"
                         }
 
                         if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
-                            throw "Docker token is missing"
+                            throw "Docker Hub token is missing"
                         }
 
-                        Write-Host "Docker username is present"
-                        Write-Host "Docker token is present"
-
-                        $env:DOCKER_TOKEN | docker login --username $env:DOCKER_USER --password-stdin
+                        $env:DOCKER_TOKEN | docker login `
+                            --username $env:DOCKER_USER `
+                            --password-stdin
 
                         if ($LASTEXITCODE -ne 0) {
                             throw "Docker Hub login failed"
                         }
+
+                        Write-Host "Docker Hub login successful."
 
                         docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
 
                         if ($LASTEXITCODE -ne 0) {
                             throw "Docker image push failed"
                         }
+
+                        Write-Host "Docker image pushed successfully."
 
                         docker logout
                     '''
@@ -71,11 +76,11 @@ pipeline {
 
     post {
         success {
-            echo 'Application built and Docker image pushed successfully.'
+            echo 'SUCCESS: Application built, tests passed, and Docker image pushed.'
         }
 
         failure {
-            echo 'Pipeline failed. Check the Console Output.'
+            echo 'FAILURE: Check the Jenkins Console Output.'
         }
 
         always {
