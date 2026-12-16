@@ -43,13 +43,11 @@ pipeline {
 
         stage('Docker Build') {
             steps {
-                bat '''
-                    docker build -t %IMAGE_NAME%:%IMAGE_TAG% .
-                '''
+                bat 'docker build -t %IMAGE_NAME%:%IMAGE_TAG% .'
             }
         }
 
-        stage('Docker Credentials Check') {
+        stage('Verify Docker Credential') {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub-credentials-new',
@@ -57,21 +55,37 @@ pipeline {
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
                     powershell '''
+                        $ErrorActionPreference = "Stop"
+
+                        Write-Host "Checking Docker Hub credentials..."
+
                         if ($env:DOCKER_USER -ne "rohansharma05") {
-                            throw "Unexpected Docker Hub username"
+                            throw "Docker Hub username is incorrect"
                         }
 
                         if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
-                            throw "Docker token is empty"
+                            throw "Docker Hub token is empty"
                         }
 
-                        Write-Host "Docker credentials loaded successfully."
+                        Write-Host "Credentials loaded. Testing Docker Hub login..."
+
+                        $env:DOCKER_TOKEN | docker login `
+                            --username $env:DOCKER_USER `
+                            --password-stdin
+
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker Hub login failed"
+                        }
+
+                        Write-Host "Docker Hub login successful."
+
+                        docker logout
                     '''
                 }
             }
         }
 
-        stage('Docker Hub Login and Push') {
+        stage('Docker Hub Push') {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub-credentials-new',
@@ -88,10 +102,10 @@ pipeline {
                             --password-stdin
 
                         if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed"
+                            throw "Docker Hub login failed during push"
                         }
 
-                        Write-Host "Docker Hub login successful."
+                        Write-Host "Pushing Docker image..."
 
                         docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
 
@@ -110,7 +124,7 @@ pipeline {
 
     post {
         success {
-            echo 'SUCCESS: Build, tests, Docker image build and Docker Hub push completed.'
+            echo 'SUCCESS: Maven build, tests, Docker build and Docker Hub push completed.'
         }
 
         failure {
