@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -9,7 +10,6 @@ pipeline {
     environment {
         IMAGE_NAME = 'rohansharma05/dockerhub-java-app'
         IMAGE_TAG = 'latest'
-        DOCKER_PATH = 'C:\\Users\\deeks\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
     }
 
     stages {
@@ -20,7 +20,7 @@ pipeline {
             }
         }
 
-        stage('Build') {
+        stage('Build and Test') {
             steps {
                 bat 'mvn -B clean package'
             }
@@ -30,7 +30,11 @@ pipeline {
             steps {
                 bat '''
                     @echo off
-                    set "PATH=%DOCKER_PATH%;%PATH%"
+                    where.exe docker
+                    if errorlevel 1 (
+                        echo Docker executable not found in PATH
+                        exit /b 1
+                    )
                     docker --version
                     docker info
                 '''
@@ -40,14 +44,34 @@ pipeline {
         stage('Docker Build') {
             steps {
                 bat '''
-                    @echo off
-                    set "PATH=%DOCKER_PATH%;%PATH%"
                     docker build -t %IMAGE_NAME%:%IMAGE_TAG% .
                 '''
             }
         }
 
-        stage('Docker Login Diagnostic') {
+        stage('Docker Credentials Check') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-credentials-new',
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_TOKEN'
+                )]) {
+                    powershell '''
+                        if ($env:DOCKER_USER -ne "rohansharma05") {
+                            throw "Unexpected Docker Hub username"
+                        }
+
+                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
+                            throw "Docker token is empty"
+                        }
+
+                        Write-Host "Docker credentials loaded successfully."
+                    '''
+                }
+            }
+        }
+
+        stage('Docker Hub Login and Push') {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub-credentials-new',
@@ -57,22 +81,27 @@ pipeline {
                     powershell '''
                         $ErrorActionPreference = "Stop"
 
-                        $env:PATH = "$env:DOCKER_PATH;$env:PATH"
+                        Write-Host "Logging in to Docker Hub..."
 
-                        Write-Host "Windows identity:"
-                        whoami
+                        $env:DOCKER_TOKEN | docker login `
+                            --username $env:DOCKER_USER `
+                            --password-stdin
 
-                        Write-Host "Docker executable:"
-                        where.exe docker
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker Hub login failed"
+                        }
 
-                        Write-Host "Username:"
-                        Write-Host $env:DOCKER_USER
+                        Write-Host "Docker Hub login successful."
 
-                        Write-Host "Token exists:"
-                        Write-Host (![string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN))
+                        docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
 
-                        Write-Host "Token length:"
-                        Write-Host $env:DOCKER_TOKEN.Length
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker image push failed"
+                        }
+
+                        Write-Host "Docker image pushed successfully."
+
+                        docker logout
                     '''
                 }
             }
@@ -81,11 +110,11 @@ pipeline {
 
     post {
         success {
-            echo 'Diagnostic completed successfully!'
+            echo 'SUCCESS: Build, tests, Docker image build and Docker Hub push completed.'
         }
 
         failure {
-            echo 'Pipeline failed. Check the Console Output.'
+            echo 'FAILURE: Check the Jenkins Console Output.'
         }
 
         always {
