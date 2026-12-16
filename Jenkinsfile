@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -10,88 +9,70 @@ pipeline {
     environment {
         IMAGE_NAME = 'rohansharma05/dockerhub-java-app'
         IMAGE_TAG = 'latest'
+        DOCKER_PATH = 'C:\\Users\\deeks\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
-        stage('Build and Test') {
+        stage('Build') {
             steps {
                 bat 'mvn -B clean package'
             }
         }
 
+        stage('Docker Check') {
+            steps {
+                bat '''
+                    @echo off
+                    set "PATH=%DOCKER_PATH%;%PATH%"
+                    docker --version
+                    docker info
+                '''
+            }
+        }
+
         stage('Docker Build') {
             steps {
-                bat 'docker build -t %IMAGE_NAME%:%IMAGE_TAG% .'
+                bat '''
+                    @echo off
+                    set "PATH=%DOCKER_PATH%;%PATH%"
+                    docker build -t %IMAGE_NAME%:%IMAGE_TAG% .
+                '''
             }
         }
 
-        stage('Check Docker Credentials') {
+        stage('Docker Login Diagnostic') {
             steps {
                 withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
+                    credentialsId: 'dockerhub-credentials-new',
                     usernameVariable: 'DOCKER_USER',
                     passwordVariable: 'DOCKER_TOKEN'
                 )]) {
                     powershell '''
-                        if ($env:DOCKER_USER -ne "rohansharma05") {
-                            throw "Unexpected Docker Hub username"
-                        }
+                        $ErrorActionPreference = "Stop"
 
-                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
-                            throw "Docker token is empty"
-                        }
+                        $env:PATH = "$env:DOCKER_PATH;$env:PATH"
 
-                        Write-Host "Credential ID loaded."
-                        Write-Host "Username matches."
-                        Write-Host "Token is present."
-                    '''
-                }
-            }
-        }
+                        Write-Host "Windows identity:"
+                        whoami
 
-        stage('Docker Hub Login and Push') {
-            steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKER_USER',
-                    passwordVariable: 'DOCKER_TOKEN'
-                )]) {
-                    powershell '''
-                        Write-Host "Checking Docker Hub credentials..."
+                        Write-Host "Docker executable:"
+                        where.exe docker
 
-                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_USER)) {
-                            throw "Docker Hub username is missing"
-                        }
+                        Write-Host "Username:"
+                        Write-Host $env:DOCKER_USER
 
-                        if ([string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN)) {
-                            throw "Docker Hub token is missing"
-                        }
+                        Write-Host "Token exists:"
+                        Write-Host (![string]::IsNullOrWhiteSpace($env:DOCKER_TOKEN))
 
-                        $env:DOCKER_TOKEN | docker login `
-                            --username $env:DOCKER_USER `
-                            --password-stdin
-
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed"
-                        }
-
-                        Write-Host "Docker Hub login successful."
-
-                        docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
-
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker image push failed"
-                        }
-
-                        Write-Host "Docker image pushed successfully."
-
-                        docker logout
+                        Write-Host "Token length:"
+                        Write-Host $env:DOCKER_TOKEN.Length
                     '''
                 }
             }
@@ -100,11 +81,11 @@ pipeline {
 
     post {
         success {
-            echo 'SUCCESS: Application built, tests passed, and Docker image pushed.'
+            echo 'Diagnostic completed successfully!'
         }
 
         failure {
-            echo 'FAILURE: Check the Jenkins Console Output.'
+            echo 'Pipeline failed. Check the Console Output.'
         }
 
         always {
